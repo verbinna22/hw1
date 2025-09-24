@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(backend)
+project(hw1)
 
 if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/main/include)
 list(APPEND PATH_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/main/include)
