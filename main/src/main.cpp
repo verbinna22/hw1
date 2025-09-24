@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <ostream>
 #include <random>
 
 constexpr uint64_t BYTES_IN_KILOBYTE = 1024;
@@ -41,6 +42,25 @@ uint64_t estimate_cache_line_size(uint64_t *array) {
     double mean = static_cast<double>(sum) / attempts;
     double variance = std::sqrt(static_cast<double>(sum_of_squares) / attempts - mean * mean);
     std::cout << "mean: " << mean << " variance: " << variance << std::endl;
+    for ( ;; ) {
+        predicted_cache_line_size *= 2;
+        std::cout << predicted_cache_line_size << std::endl;
+        while (index < predicted_cache_line_size / 2) {
+            uint64_t read_value = array[index];
+            uint64_t write_value = distribution(rng);
+            index = read_value % predicted_cache_line_size;
+            auto before_write = std::chrono::steady_clock::now();
+            array[index] = write_value;
+            auto after_write = std::chrono::steady_clock::now();
+            auto duration =  (after_write - before_write).count();
+            std::cout << duration << " " << index << std::endl;
+            if (static_cast<double>(duration) > (mean + 100 * variance)) {
+                goto end;
+            }
+        }
+    }
+end:
+    std::cout << (predicted_cache_line_size / 2) << std::endl;
     return 0;
 }
 
