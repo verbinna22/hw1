@@ -116,7 +116,7 @@ int main(int argc, const char **argv) {
     uint64_t *aligned_array = align_memory(array);
     uint64_t aligned_array_size_u = array_size_u - 1;
     std::cout << array << " " << aligned_array << std::endl;
-    uint64_t string_size_u = 128 / sizeof(uint64_t);
+    uint64_t string_size_u = 64 / sizeof(uint64_t);
     uint64_t min_array_size_u = 512 / sizeof(uint64_t);
     uint64_t max_array_size_u = 1024 * 1024 / sizeof(uint64_t);
     std::random_device device;
