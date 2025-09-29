@@ -35,11 +35,11 @@ std::pair<double, double> estimate_mean_var(uint64_t *array,
     // measure time of memory use
     uint64_t index = 0;
     for (int i = 0; i < attempts; ++i) {
-        uint64_t read_value = array[index];
-        uint64_t write_value = distribution(rng);
         auto before_write = std::chrono::steady_clock::now();
-        array[index] = write_value;
+        uint64_t read_value = array[index];
         auto after_write = std::chrono::steady_clock::now();
+        uint64_t write_value = distribution(rng);
+        array[index] = write_value;
         index = read_value % predicted_cache_line_size;
         auto duration = (after_write - before_write).count();
         sum += duration;
@@ -69,13 +69,16 @@ int main(int argc, const char **argv) {
     auto mv = estimate_mean_var(aligned_array, aligned_array_size_u);
 
     uint64_t sum = 0;
-    for (uint64_t cache_size = 512; cache_size <= 256 * 1024; //256 1024 * 1024
+    for (uint64_t cache_size = 1024; cache_size <= 256 * 1024; //256 1024 * 1024
          cache_size += 512) { // *=2
         // bool all_was_good = true;
         // bool all_was_bad = true;
         uint64_t all = 0;
         uint64_t bad = 0;
         uint64_t sum_tick = 0;
+        uint64_t cache_size_u = cache_size / sizeof(uint64_t);
+        uint64_t undetermined_size_u =
+                cache_size_u / string_size_u;
 
         for (int l = 0; l < 1000; ++l) {
             { // calculate sequence
@@ -85,6 +88,7 @@ int main(int argc, const char **argv) {
                     wasnt_index.push_back(i);
                 }
                 uint64_t previous_index = 0;
+                std::vector<uint64_t> sequence;
                 for (uint64_t i = 0; i < aligned_array_size_u - string_size_u; i += string_size_u) {
                     std::uniform_int_distribution<std::mt19937::result_type>
                         distribution(0, wasnt_index.size() - 1);
@@ -94,13 +98,27 @@ int main(int argc, const char **argv) {
                         aligned_array[previous_index] = index;
                         previous_index = index;
                     }
+                    if (sequence.size() <= undetermined_size_u) {
+                        sequence.push_back(previous_index);
+                    }
                     std::swap(wasnt_index.back(), wasnt_index[index_of_index]);
                     wasnt_index.pop_back();
                 }
+                previous_index = 0;
+                for (uint64_t i = 0; i < cache_size_u; i += string_size_u) {
+                    std::uniform_int_distribution<std::mt19937::result_type>
+                        distribution(0, sequence.size() - 1);
+                    uint64_t index_of_index = distribution(rng);
+                    uint64_t index = sequence[index_of_index];
+                    {
+                        aligned_array[previous_index + 1] = index;
+                        previous_index = index;
+                    }
+                    std::swap(sequence.back(), sequence[index_of_index]);
+                    sequence.pop_back();
+                }
             }
 
-            uint64_t undetermined_size_u =
-                cache_size / sizeof(uint64_t) / string_size_u;
             for (int k = 0; k < 100; ++k) { // warm up
                 uint64_t index = 0;
                 for (uint64_t i = 0; i < undetermined_size_u; ++i) {
@@ -113,7 +131,7 @@ int main(int argc, const char **argv) {
             uint64_t index = 0;
             for (uint64_t i = 0; i < undetermined_size_u; ++i) {
                 auto before_write = std::chrono::steady_clock::now();
-                uint64_t value = aligned_array[index];
+                uint64_t value = aligned_array[index + 1];
                 auto after_write = std::chrono::steady_clock::now();
                 auto duration = (after_write - before_write).count();
                 bool is_bad = duration > (mv.first + 3 * mv.second); // 50 was good
