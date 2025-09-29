@@ -60,8 +60,8 @@ int main(int argc, const char **argv) {
     uint64_t aligned_array_size_u = array_size_u - 1024;
     std::cout << array << " " << aligned_array << std::endl;
     uint64_t string_size_u = 64 / sizeof(uint64_t);
-    uint64_t min_array_size_u = 512 / sizeof(uint64_t);
-    uint64_t max_array_size_u = 1024 * 1024 / sizeof(uint64_t);
+    // uint64_t min_array_size_u = 512 / sizeof(uint64_t);
+    // uint64_t max_array_size_u = 1024 * 1024 / sizeof(uint64_t);
     std::random_device device;
     std::mt19937 rng(device());
 
@@ -69,80 +69,73 @@ int main(int argc, const char **argv) {
     auto mv = estimate_mean_var(aligned_array, aligned_array_size_u);
 
     uint64_t sum = 0;
-    for (uint64_t cache_size = 512; cache_size <= 256 * 1024; // 1024 * 1024
+    for (uint64_t cache_size = 512; cache_size <= 40 * 1024; //256 1024 * 1024
          cache_size += 512) { // *=2
+        // bool all_was_good = true;
+        // bool all_was_bad = true;
+        uint64_t all = 0;
+        uint64_t bad = 0;
+        uint64_t sum_tick = 0;
 
-        for (uint64_t j = 0; j < /*string_size_u*/1; ++j) {
+        { // calculate sequence
             std::vector<uint64_t> wasnt_index;
             for (uint64_t i = string_size_u; i < aligned_array_size_u;
                 i += string_size_u) {
                 wasnt_index.push_back(i);
             }
+            uint64_t previous_index = 0;
             for (uint64_t i = 0; i < aligned_array_size_u - string_size_u; i += string_size_u) {
                 std::uniform_int_distribution<std::mt19937::result_type>
                     distribution(0, wasnt_index.size() - 1);
                 uint64_t index_of_index = distribution(rng);
                 uint64_t index = wasnt_index[index_of_index];
                 {
-                    aligned_array[i + j] = index;
+                    aligned_array[previous_index] = index;
+                    previous_index = index;
                 }
                 std::swap(wasnt_index.back(), wasnt_index[index_of_index]);
                 wasnt_index.pop_back();
             }
         }
-        
+
         uint64_t undetermined_size_u =
             cache_size / sizeof(uint64_t) / string_size_u;
         for (int k = 0; k < 100; ++k) { // warm up
-            for (uint64_t j = 0; j < /*string_size_u*/1; ++j) {
-                uint64_t index = 0;
-                for (uint64_t i = 0; i < undetermined_size_u; ++i) {
-                    uint64_t value = aligned_array[index + j];
-                    sum += value;
-                    index = value;
-                }
-            }
-        }
-        // for (uint64_t j = 0; j < cache_size / sizeof(uint64_t); ++j) {
-        //     uint64_t value = aligned_array[j];
-        //     sum += value;
-        // }
-        bool all_was_good = true;
-        bool all_was_bad = true;
-        uint64_t all = 0;
-        uint64_t bad = 0;
-        uint64_t sum_tick = 0;
-        // for (uint64_t j = 0; j < string_size_u; ++j) {
-            uint64_t j = 0;
             uint64_t index = 0;
             for (uint64_t i = 0; i < undetermined_size_u; ++i) {
-                auto before_write = std::chrono::steady_clock::now();
-                uint64_t value = aligned_array[index + j];
-                auto after_write = std::chrono::steady_clock::now();
-                auto duration = (after_write - before_write).count();
-                bool is_bad = duration > mv.first + 3 * mv.second; // 50 was good
-                all++;
-                bad += is_bad;
-                all_was_bad = all_was_bad && is_bad;
-                all_was_good = all_was_good && (!is_bad);
-                // if (is_bad) {
-                    // std::cout << duration << "ns " << cache_size <<
-                    // std::endl;
-                // }
-                sum_tick += duration;
+                uint64_t value = aligned_array[index];
                 sum += value;
                 index = value;
             }
-        // }
+        }
+        
+        uint64_t index = 0;
+        for (uint64_t i = 0; i < undetermined_size_u; ++i) {
+            auto before_write = std::chrono::steady_clock::now();
+            uint64_t value = aligned_array[index];
+            auto after_write = std::chrono::steady_clock::now();
+            auto duration = (after_write - before_write).count();
+            bool is_bad = duration > (mv.first + 3 * mv.second); // 50 was good
+            all++;
+            bad += is_bad;
+            // all_was_bad = all_was_bad && is_bad;
+            // all_was_good = all_was_good && (!is_bad);
+            // if (is_bad) {
+                // std::cout << duration << "ns " << cache_size <<
+                // std::endl;
+            // }
+            sum_tick += duration;
+            sum += value;
+            index = value;
+        }
+
+        // calculations
+        double mean = double(sum_tick) / all;
+        if (mean > (mv.first + 3 * mv.second)) {
+            std::cout << "-----------------------------------------------------" << std::endl;
+        }
         std::cout << cache_size / 1024 << "KB size "
-                      << double(bad) * 100 / all << " ticks:" << double(sum_tick) / all << " all:" << all << std::endl;
-        // if (!all_was_good) {
-        //     std::cout << cache_size / 1024 << " not all was good "
-        //               << double(bad) * 100 / all << " ticks:" << double(sum_tick) / all << " all:" << all << std::endl;
-        // }
-        // if (all_was_bad) {
-        //     std::cout << cache_size / 1024 << " all was bad" << std::endl;
-        // }
+                      << double(bad) * 100 / all << " ticks:" << mean << " all:" << all << std::endl;
     }
     std::cout << sum << std::endl;
     delete[] array;
