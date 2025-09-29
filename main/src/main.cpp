@@ -57,7 +57,7 @@ int main(int argc, const char **argv) {
     uint64_t array_size_u = 2 * 1024 * 1024 / sizeof(uint64_t);
     uint64_t *array = new uint64_t[array_size_u];  // ~64 pages
     uint64_t *aligned_array = align_memory(array);
-    uint64_t aligned_array_size_u = array_size_u - 1;
+    uint64_t aligned_array_size_u = array_size_u - 1024;
     std::cout << array << " " << aligned_array << std::endl;
     uint64_t string_size_u = 64 / sizeof(uint64_t);
     uint64_t min_array_size_u = 512 / sizeof(uint64_t);
@@ -69,8 +69,8 @@ int main(int argc, const char **argv) {
     auto mv = estimate_mean_var(aligned_array, aligned_array_size_u);
 
     uint64_t sum = 0;
-    for (uint64_t cache_size = 512; cache_size <= 1024 * 1024;
-         cache_size *= 2) {
+    for (uint64_t cache_size = 512; cache_size <= 256 * 1024; // 1024 * 1024
+         cache_size += 512) { // *=2
 
         for (uint64_t j = 0; j < /*string_size_u*/1; ++j) {
             std::vector<uint64_t> wasnt_index;
@@ -111,6 +111,7 @@ int main(int argc, const char **argv) {
         bool all_was_bad = true;
         uint64_t all = 0;
         uint64_t bad = 0;
+        uint64_t sum_tick = 0;
         // for (uint64_t j = 0; j < string_size_u; ++j) {
             uint64_t j = 0;
             uint64_t index = 0;
@@ -125,20 +126,23 @@ int main(int argc, const char **argv) {
                 all_was_bad = all_was_bad && is_bad;
                 all_was_good = all_was_good && (!is_bad);
                 // if (is_bad) {
-                //     std::cout << duration << "ns " << cache_size <<
-                //     std::endl;
+                    // std::cout << duration << "ns " << cache_size <<
+                    // std::endl;
                 // }
+                sum_tick += duration;
                 sum += value;
                 index = value;
             }
         // }
-        if (!all_was_good) {
-            std::cout << cache_size / 1024 << " not all was good "
-                      << double(bad) * 100 / all << std::endl;
-        }
-        if (all_was_bad) {
-            std::cout << cache_size / 1024 << " all was bad" << std::endl;
-        }
+        std::cout << cache_size / 1024 << "KB size "
+                      << double(bad) * 100 / all << " ticks:" << double(sum_tick) / all << " all:" << all << std::endl;
+        // if (!all_was_good) {
+        //     std::cout << cache_size / 1024 << " not all was good "
+        //               << double(bad) * 100 / all << " ticks:" << double(sum_tick) / all << " all:" << all << std::endl;
+        // }
+        // if (all_was_bad) {
+        //     std::cout << cache_size / 1024 << " all was bad" << std::endl;
+        // }
     }
     std::cout << sum << std::endl;
     delete[] array;
