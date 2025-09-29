@@ -69,7 +69,7 @@ int main(int argc, const char **argv) {
     auto mv = estimate_mean_var(aligned_array, aligned_array_size_u);
 
     uint64_t sum = 0;
-    for (uint64_t cache_size = 512; cache_size <= 40 * 1024; //256 1024 * 1024
+    for (uint64_t cache_size = 512; cache_size <= 256 * 1024; //256 1024 * 1024
          cache_size += 512) { // *=2
         // bool all_was_good = true;
         // bool all_was_bad = true;
@@ -136,8 +136,8 @@ int main(int argc, const char **argv) {
         if (mean > (mv.first + 3 * mv.second)) {
             std::cout << "-----------------------------------------------------" << std::endl;
         }
-        std::cout << cache_size / 1024 << "KB size "
-                      << double(bad) * 100 / all << " ticks:" << mean << " all:" << all << std::endl;
+        std::cout << cache_size / 1024 << "KB size | cash miss % "
+                      << double(bad) * 100 / all << " | mean time:" << mean << " | all (to control overflow):" << all << std::endl;
     }
     std::cout << sum << std::endl;
     delete[] array;
