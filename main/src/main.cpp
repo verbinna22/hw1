@@ -5,7 +5,6 @@
 #include <iostream>
 #include <ostream>
 #include <random>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -19,62 +18,6 @@ uint64_t *align_memory(uint64_t *array) {
 }
 
 uint64_t predicted_cache_line_size = 1;
-
-uint64_t estimate_cache_line_size(uint64_t *array, uint64_t array_size) {
-    constexpr uint64_t attempts = 1000;
-    std::random_device device;
-    std::mt19937 rng(device());
-    std::uniform_int_distribution<std::mt19937::result_type> distribution(
-        0, array_size);
-    for (int i = array_size; i > 0; --i) {
-        array[i - 1] = distribution(rng);
-    }
-    array[0] = distribution(rng);  // warm up
-    uint64_t sum = 0;
-    uint64_t sum_of_squares = 0;
-    // measure time of memory use
-    uint64_t index = 0;
-    for (int i = 0; i < attempts; ++i) {
-        uint64_t read_value = array[index];
-        uint64_t write_value = distribution(rng);
-        auto before_write = std::chrono::steady_clock::now();
-        array[index] = write_value;
-        auto after_write = std::chrono::steady_clock::now();
-        index = read_value % predicted_cache_line_size;
-        auto duration = (after_write - before_write).count();
-        sum += duration;
-        sum_of_squares += duration * duration;
-        // std::cout << duration << std::endl;
-    }
-    double mean = static_cast<double>(sum) / attempts;
-    double variance =
-        std::sqrt(static_cast<double>(sum_of_squares) / attempts - mean * mean);
-    std::cout << "mean: " << mean << " variance: " << variance << std::endl;
-    for (;;) {
-        predicted_cache_line_size *= 2;
-        std::cout << predicted_cache_line_size << std::endl;
-        while (index < predicted_cache_line_size / 2) {
-            uint64_t read_value = array[index];
-            uint64_t write_value = distribution(rng);
-            index = read_value % predicted_cache_line_size;
-            auto before_write = std::chrono::steady_clock::now();
-            array[index] = write_value;
-            auto after_write = std::chrono::steady_clock::now();
-            auto duration = (after_write - before_write).count();
-            std::cout << duration << " " << index << std::endl;
-            if (static_cast<double>(duration) > (mean + 100 * variance)) {
-                goto end;
-                std::cout << (predicted_cache_line_size / 2) << std::endl;
-            }
-        }
-        if (predicted_cache_line_size > array_size / 2) {
-            break;
-        }
-    }
-end:
-    std::cout << (predicted_cache_line_size / 2) << std::endl;
-    return 0;
-}
 
 std::pair<double, double> estimate_mean_var(uint64_t *array,
                                             uint64_t array_size) {
@@ -150,12 +93,14 @@ int main(int argc, const char **argv) {
         
         uint64_t undetermined_size_u =
             cache_size / sizeof(uint64_t) / string_size_u;
-        for (uint64_t j = 0; j < /*string_size_u*/1; ++j) {
-            uint64_t index = 0;
-            for (uint64_t i = 0; i < undetermined_size_u; ++i) {
-                uint64_t value = aligned_array[index + j];
-                sum += value;
-                index = value;
+        for (int k = 0; k < 100; ++k) { // warm up
+            for (uint64_t j = 0; j < /*string_size_u*/1; ++j) {
+                uint64_t index = 0;
+                for (uint64_t i = 0; i < undetermined_size_u; ++i) {
+                    uint64_t value = aligned_array[index + j];
+                    sum += value;
+                    index = value;
+                }
             }
         }
         // for (uint64_t j = 0; j < cache_size / sizeof(uint64_t); ++j) {
@@ -174,7 +119,7 @@ int main(int argc, const char **argv) {
                 uint64_t value = aligned_array[index + j];
                 auto after_write = std::chrono::steady_clock::now();
                 auto duration = (after_write - before_write).count();
-                bool is_bad = duration > mv.first + 50 * mv.second;
+                bool is_bad = duration > mv.first + 3 * mv.second; // 50 was good
                 all++;
                 bad += is_bad;
                 all_was_bad = all_was_bad && is_bad;
