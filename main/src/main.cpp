@@ -37,7 +37,7 @@ public:
 
 std::pair<double, double> estimate_mean_var(char *array) {
     RandomGenerator generator(1);
-    constexpr uint64_t attempts = 1024 * 1024;
+    constexpr uint64_t attempts = 256 * 1024;
     constexpr uint64_t attempts_local = 256;
     uint64_t sum = 0;
     uint64_t sum_of_squares = 0;
@@ -61,6 +61,21 @@ std::pair<double, double> estimate_mean_var(char *array) {
     return std::make_pair(mean, variance);
 }
 
+std::pair<double, double> estimate_mean_var_robust(char *array) {
+    double mean = 0;
+    double var = 0;
+    uint64_t attempts = 128;
+    for (int i = 0; i < attempts; ++i) {
+        auto one_mean_var = estimate_mean_var(array);
+        mean += one_mean_var.first;
+        var += one_mean_var.second;
+    }
+    mean /= attempts;
+    var /= attempts;
+    std::cout << "Mean: " << mean << " Variance: " << var << std::endl;
+    return std::make_pair(mean, var);
+}
+
 int main(int argc, const char **argv) {
     constexpr uint64_t array_size = 4 * 1024 * 1024;
     char *array = new char[array_size];  // ~1024 pages
@@ -74,9 +89,7 @@ int main(int argc, const char **argv) {
 
     RandomGenerator generator(all_string_count);
     std::memset(aligned_array, 0, aligned_array_size);
-    auto mv = estimate_mean_var(aligned_array);
-    estimate_mean_var(aligned_array);
-    estimate_mean_var(aligned_array);
+    auto mv = estimate_mean_var_robust(aligned_array);
 
     for (uint64_t cache_size = 1024; cache_size <= 256 * 1024; //256 1024 * 1024
          cache_size += 512) {
@@ -85,19 +98,19 @@ int main(int argc, const char **argv) {
         uint64_t string_count = cache_size / string_size;
         uint64_t count_to_estimate_and_mean = 1024;
         uint64_t minimum_to_estimate = 1024;
-        uint64_t cycles_to_estimate = std::min<uint64_t>(1, minimum_to_estimate / string_count);
+        uint64_t cycles_to_estimate = std::max<uint64_t>(1, minimum_to_estimate / string_count);
 
         for (int l = 0; l < count_to_estimate_and_mean; ++l) {
             uint64_t seed = dev();
             generator.seed = seed;
             for (int i = 0; i < string_count; ++i) { // warm up
-                generator.seed += aligned_array[generator.next()];
+                generator.seed += aligned_array[generator.next() * string_size];
             }
             auto before_write = std::chrono::steady_clock::now();
             for (int cycle = 0; cycle < cycles_to_estimate; ++cycle) {
                 generator.seed = seed;
                 for (int i = 0; i < string_count; ++i) {
-                    generator.seed += aligned_array[generator.next()];
+                    generator.seed += aligned_array[generator.next() * string_size];
                 }
             }
             auto after_write = std::chrono::steady_clock::now();
