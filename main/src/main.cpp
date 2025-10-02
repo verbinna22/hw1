@@ -167,14 +167,12 @@ uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
     double quantile_low = calculate_quantile(0.2, cache_size_to_time);
     double quantile_high = calculate_quantile(0.8, cache_size_to_time);
     uint64_t cache_size_middle = 0;
-    double middle_value = 0;
     for (uint64_t cache_size = initial_value;
          cache_size <= end_value;  // 256 * 1024
          cache_size += stride) {
         auto value = cache_size_to_time.find(cache_size)->second;
         if (std::abs(value - quantile_low) < std::abs(value - quantile_high)) {
             cache_size_middle = cache_size;
-            middle_value = value;
         }
     }
 
@@ -188,6 +186,8 @@ uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
         cache_size_to_time_lower.erase(cache_size);
     }
     uint64_t cache_grow_start_size = 0;
+    bool many_steps = false;
+    uint64_t start_slowing = 0;
     for (uint64_t cache_size = cache_size_middle - stride;
          cache_size >= initial_value;  // 256 * 1024
          cache_size -= stride) {
@@ -195,11 +195,24 @@ uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
         double line_mid = calculate_quantile(0.9, cache_size_to_time_lower);
         double line_hi = calculate_quantile(0.95, cache_size_to_time_lower);
         if (std::abs(line_hi - line_mid) <= std::abs(line_mid - line_low)) {
-            cache_grow_start_size = cache_size;
-            break;
+            // count middle
+            double line_low_left = calculate_quantile(0.2, cache_size_to_time_lower);
+            double line_mid_left = calculate_quantile(0.5, cache_size_to_time_lower);
+            double line_hi_left = calculate_quantile(0.8, cache_size_to_time_lower);
+            std::cout << "cst " << double(cache_size) / 1024 << std::endl;
+            if ((line_hi_left - line_low_left) / (line_mid_left - line_low_left) <= 2.2) {
+                cache_grow_start_size = cache_size;
+                break;
+            } else {
+                many_steps = true;
+            }
+        } else if (many_steps) {
+            start_slowing = cache_size;
+            many_steps = false;
         }
         cache_size_to_time_lower.erase(cache_size);
     }
+
     std::cout << "cs " << double(cache_grow_start_size) / 1024 << std::endl;
     if (cache_grow_start_size >= 16 * 1024) {
         cache_grow_start_size += 8 * 1024;
