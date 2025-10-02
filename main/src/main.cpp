@@ -1,4 +1,3 @@
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -20,6 +19,7 @@ char *align_memory(char *array) {
         (~(PROBABLE_PAGE_SIZE - 1)));
 }
 
+// нужен для доступа к памяти
 class RandomGenerator {
    private:
     uint64_t size;
@@ -37,47 +37,7 @@ class RandomGenerator {
     }
 };
 
-std::pair<double, double> estimate_mean_var(char *array) {
-    RandomGenerator generator(1);
-    constexpr uint64_t attempts = 256 * 1024;
-    constexpr uint64_t attempts_local = 256;
-    uint64_t sum = 0;
-    uint64_t sum_of_squares = 0;
-    array[0] = 0;  // warm up
-    for (int i = 0; i < attempts; ++i) {
-        auto before_write = std::chrono::steady_clock::now();
-        for (int j = 0; j < attempts_local; ++j) {
-            generator.seed += array[generator.next()];
-        }
-        auto after_write = std::chrono::steady_clock::now();
-        auto duration = (after_write - before_write).count();
-        sum += duration;
-        sum_of_squares += duration * duration;
-    }
-    double mean = static_cast<double>(sum) / attempts;
-    double variance =
-        std::sqrt(static_cast<double>(sum_of_squares) / attempts - mean * mean);
-    mean /= attempts_local;
-    variance /= attempts_local;
-    std::cout << "mean: " << mean << " variance: " << variance << std::endl;
-    return std::make_pair(mean, variance);
-}
-
-std::pair<double, double> estimate_mean_var_robust(char *array) {
-    double mean = 0;
-    double var = 0;
-    uint64_t attempts = 128;
-    for (int i = 0; i < attempts; ++i) {
-        auto one_mean_var = estimate_mean_var(array);
-        mean += one_mean_var.first;
-        var += one_mean_var.second;
-    }
-    mean /= attempts;
-    var /= attempts;
-    std::cout << "Mean: " << mean << " Variance: " << var << std::endl;
-    return std::make_pair(mean, var);
-}
-
+// посчитать квантиль по числам из std::map
 double calculate_quantile(
     double quantile, std::unordered_map<uint64_t, double> &cache_size_to_time) {
     std::vector<double> values;
@@ -96,22 +56,27 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
 
     RandomGenerator generator(all_string_count);
     std::memset(aligned_array, 0, aligned_array_size);
-    // auto mv = estimate_mean_var_robust(aligned_array);
 
+    // < 4 KB - регистровый буфер?
+    // обычно, L1 кеш в этом диапазоне
     uint64_t initial_value = 4 * 1024;
     uint64_t end_value = 160 * 1024;
     uint64_t stride = 256;
+    // сглаживаем полученные значения
     std::unordered_map<uint64_t, double> cache_size_to_time;
     uint64_t linear_size = 64;
     double linear_mean = 0;
-    // < 4 KB - регистровый буфер
+    
     for (uint64_t cache_size = initial_value;
-         cache_size <= end_value;  // 256 * 1024
+         cache_size <= end_value;
          cache_size += stride) {
         std::random_device dev;
         uint64_t sum_tick = 0;
         uint64_t string_count = cache_size / string_size;
-        uint64_t count_to_estimate_and_mean = 2 * 1024;  // 32 * 1024;
+        // усредняем для более предсказуемых результатов
+        uint64_t count_to_estimate_and_mean = 32 * 1024;
+        // погрешность измерения для малого размера кеша создавала очень много шума
+        // поэтому для них пришлось замерять несколько раз
         uint64_t minimum_to_estimate = 1024;
         uint64_t cycles_to_estimate =
             std::max<uint64_t>(1, minimum_to_estimate / string_count);
@@ -149,39 +114,24 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
         uint64_t current_divider =
             std::min(cache_size_to_time.size() + 1, linear_size);
         cache_size_to_time[cache_size] = linear_mean / current_divider;
-
-        std::cout << double(cache_size) / 1024 << "KB size | cash miss % " << 0
-                  << " | mean time:" << mean
-                  << " | all (to control overflow):" << all << std::endl;
     }
-    // std::cout << "-----------------------------------------------------" <<
-    // std::endl;
-    for (uint64_t cache_size = initial_value;
-         cache_size <= end_value;  // 256 * 1024
-         cache_size += stride) {
-        std::cout << double(cache_size) / 1024 << "KB size | cash miss % " << 0
-                  << " | mean time:"
-                  << cache_size_to_time.find(cache_size)->second
-                  << " | all (to control overflow):" << 0 << std::endl;
-    }
+    // считаем квантили: если мы посмотрим на график, то увидим там ступеньку
+    // квантили наиболее вероятно опишут верхнюю и нижнюю
     double quantile_low = calculate_quantile(0.2, cache_size_to_time);
     double quantile_high = calculate_quantile(0.8, cache_size_to_time);
     uint64_t cache_size_middle = 0;
+    // здесь мы ищем середину между ступеньками
     for (uint64_t cache_size = initial_value;
-         cache_size <= end_value;  // 256 * 1024
+         cache_size <= end_value;
          cache_size += stride) {
         auto value = cache_size_to_time.find(cache_size)->second;
         if (std::abs(value - quantile_low) < std::abs(value - quantile_high)) {
             cache_size_middle = cache_size;
         }
     }
-
-    std::cout << "q80 " << quantile_high << " q20 " << quantile_low
-              << std::endl;
-    std::cout << "middle cs " << double(cache_size_middle) / 1024 << std::endl;
     auto cache_size_to_time_lower = cache_size_to_time;
     for (uint64_t cache_size = cache_size_middle;
-         cache_size <= end_value;  // 256 * 1024
+         cache_size <= end_value;
          cache_size += stride) {
         cache_size_to_time_lower.erase(cache_size);
     }
@@ -189,11 +139,12 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
     bool many_steps = false;
     uint64_t start_slowing = 0;
     for (uint64_t cache_size = cache_size_middle - stride;
-         cache_size >= initial_value;  // 256 * 1024
+         cache_size >= initial_value;
          cache_size -= stride) {
         double line_low = calculate_quantile(0.85, cache_size_to_time_lower);
         double line_mid = calculate_quantile(0.9, cache_size_to_time_lower);
         double line_hi = calculate_quantile(0.95, cache_size_to_time_lower);
+        // здесь мы проверяем (с помощью квантилей), что зашли на пологий склон
         if (std::abs(line_hi - line_mid) <= std::abs(line_mid - line_low)) {
             // count middle
             double line_low_left =
@@ -202,7 +153,7 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
                 calculate_quantile(0.3, cache_size_to_time_lower);
             double line_hi_left =
                 calculate_quantile(0.8, cache_size_to_time_lower);
-            std::cout << "cst " << double(cache_size) / 1024 << std::endl;
+            // здесь мы проверяем (с помощью квантилей), что слева нет ступенек (т е там примерно прямая линия, иначе - спускаемся дальше)
             if ((line_hi_left - line_low_left) /
                     (line_mid_left - line_low_left) <=
                 6.4) {
@@ -217,11 +168,15 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
         }
         cache_size_to_time_lower.erase(cache_size);
     }
+    // здесь мы находим ширину перехода между ступеньками
+    // с помощью неё будем искать ассоциативность кеша
+    // если мы заполнили кеш по максимуму +1 way - у нас будут максимальные проблемы со временем доступа к кешу -
+    // максимальное количество промахов
     uint64_t way_size = (start_slowing == 0)
                             ? ((cache_size_middle - cache_grow_start_size) * 2)
                             : (start_slowing - cache_grow_start_size);
 
-    std::cout << "cs " << double(cache_grow_start_size) / 1024 << std::endl;
+    // обычные размеры кеша - такие, округляем наше значение к ближайшему
     if (cache_grow_start_size >= 16 * 1024) {
         cache_grow_start_size += 8 * 1024;
         cache_grow_start_size /= 16 * 1024;
@@ -235,8 +190,8 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
         cache_grow_start_size /= 4 * 1024;
         cache_grow_start_size *= 4 * 1024;
     }
+    // вычисляем ассоциативность
     uint64_t associativity = cache_grow_start_size / way_size;
-    std::cout << associativity << "-ass cs " << double(cache_grow_start_size) / 1024 << std::endl;
     return std::make_pair(cache_grow_start_size, associativity);
 }
 
@@ -252,21 +207,28 @@ int main(int argc, const char **argv) {
     uint64_t previous_result = 0;
     uint64_t associativity = 0;
 
-    calculate_cache_size(aligned_array, 64,
-        aligned_array_size);
-
-    // for (uint64_t string_size = 128; string_size >= 32; string_size /= 2) {
-    //     auto result = calculate_cache_size(aligned_array, string_size,
+    // calculate_cache_size(aligned_array, 64,
     //     aligned_array_size);
-    //     cache_line_size = string_size;
-    //     associativity = result.second;
-    //     if (result.first < previous_result) {
-    //         break;
-    //     }
-    //     previous_result = result.first;
-    // }
-    // std::cout << "Cache line size: " << cache_line_size << " Cache size: " <<
-    // previous_result << " Associativity: " << associativity << std::endl;
+
+    // пытаемся предположить размер кеш-линии (16 - 128 байт - типичные значения)
+    // - если реальный размер меньше предполагаемого, то мы с одной стороны, ходим
+    // только по некоторым индексам (например, кратным 4, т е используем 1/4 кеша),
+    // с другой стороны - мы считаем размер кеш-линии во столько же раз больше,
+    // т е в этом случае мы получим корректное значение
+    // - если же размер линии больше - то мы грузим лишние линии в кеш (считаем что линия 32 Б, в то время как она 64 Б)
+    // т. о. наш оценочный размер кеша окажется меньше, чем посчитанный на предыдущих фазах
+    for (uint64_t string_size = 128; string_size >= 16; string_size /= 2) {
+        auto result = calculate_cache_size(aligned_array, string_size,
+        aligned_array_size);
+        if (result.first < previous_result) {
+            break;
+        }
+        cache_line_size = string_size;
+        associativity = result.second;
+        previous_result = result.first;
+    }
+    std::cout << "Cache line size: " << cache_line_size << "B Cache size: " <<
+    previous_result << "B Associativity: " << associativity << std::endl;
 
     delete[] array;
     return 0;
