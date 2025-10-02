@@ -90,24 +90,6 @@ double calculate_quantile(
     return values[index];
 }
 
-std::pair<double, uint64_t> calculate_middle(
-    uint64_t initial_value, uint64_t end_value, uint64_t stride,
-    std::unordered_map<uint64_t, double> &cache_size_to_time, double low,
-    double hi) {
-    uint64_t cache_size_middle = 0;
-    double middle_value = 0;
-    for (uint64_t cache_size = initial_value;
-         cache_size <= end_value;  // 256 * 1024
-         cache_size += stride) {
-        auto value = cache_size_to_time.find(cache_size)->second;
-        if (std::abs(value - low) < std::abs(value - hi)) {
-            cache_size_middle = cache_size;
-            middle_value = value;
-        }
-    }
-    return std::make_pair(middle_value, cache_size_middle);
-}
-
 uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
                               uint64_t aligned_array_size) {
     uint64_t all_string_count = aligned_array_size / string_size;
@@ -184,12 +166,17 @@ uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
     }
     double quantile_low = calculate_quantile(0.2, cache_size_to_time);
     double quantile_high = calculate_quantile(0.8, cache_size_to_time);
-    auto middle_result =
-        calculate_middle(initial_value, end_value, stride, cache_size_to_time,
-                         quantile_low, quantile_high);
-    uint64_t cache_size_middle = middle_result.second;
-    double middle_value = middle_result.first;
-    
+    uint64_t cache_size_middle = 0;
+    double middle_value = 0;
+    for (uint64_t cache_size = initial_value;
+         cache_size <= end_value;  // 256 * 1024
+         cache_size += stride) {
+        auto value = cache_size_to_time.find(cache_size)->second;
+        if (std::abs(value - quantile_low) < std::abs(value - quantile_high)) {
+            cache_size_middle = cache_size;
+            middle_value = value;
+        }
+    }
 
     std::cout << "q80 " << quantile_high << " q20 " << quantile_low
               << std::endl;
