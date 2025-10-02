@@ -172,6 +172,37 @@ int main(int argc, const char **argv) {
     }
     std::cout << "q80 " << quantile_80 << " q20 " << quantile_20 << std::endl;
     std::cout << "middle cs " << double(cache_size_middle) / 1024 << std::endl;
+    auto cache_size_to_time_lower = cache_size_to_time;
+    for (uint64_t cache_size = cache_size_middle; cache_size <= end_value; //256 * 1024
+         cache_size += stride) {
+        cache_size_to_time_lower.erase(cache_size);
+    }
+    uint64_t cache_grow_start_size = 0;
+    for (uint64_t cache_size = cache_size_middle - stride; cache_size >= initial_value; //256 * 1024
+         cache_size -= stride) {
+        double quantile_50 = calculate_quantile(0.5, cache_size_to_time_lower);
+        double quantile_70 = calculate_quantile(0.7, cache_size_to_time_lower);
+        double quantile_90 = calculate_quantile(0.9, cache_size_to_time_lower);
+        if (std::abs(quantile_90 - quantile_70) <= std::abs(quantile_70 - quantile_50)) {
+            cache_grow_start_size = cache_size;
+            break;
+        }
+        cache_size_to_time_lower.erase(cache_size);
+    }
+    if (cache_grow_start_size >= 16 * 1024) {
+        cache_grow_start_size += 8 * 1024;
+        cache_grow_start_size /= 16 * 1024;
+        cache_grow_start_size *= 16 * 1024;
+    } else if (cache_grow_start_size >= 8 * 1024) {
+        cache_grow_start_size += 4 * 1024;
+        cache_grow_start_size /= 8 * 1024;
+        cache_grow_start_size *= 8 * 1024;
+    } else {
+        cache_grow_start_size += 2 * 1024;
+        cache_grow_start_size /= 4 * 1024;
+        cache_grow_start_size *= 4 * 1024;
+    }
+    std::cout << "cs " << double(cache_grow_start_size) / 1024 << std::endl;
     delete[] array;
     return 0;
 }
