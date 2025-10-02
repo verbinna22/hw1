@@ -199,13 +199,13 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
             double line_low_left =
                 calculate_quantile(0.2, cache_size_to_time_lower);
             double line_mid_left =
-                calculate_quantile(0.5, cache_size_to_time_lower);
+                calculate_quantile(0.3, cache_size_to_time_lower);
             double line_hi_left =
                 calculate_quantile(0.8, cache_size_to_time_lower);
             std::cout << "cst " << double(cache_size) / 1024 << std::endl;
             if ((line_hi_left - line_low_left) /
                     (line_mid_left - line_low_left) <=
-                2.2) {
+                6.4) {
                 cache_grow_start_size = cache_size;
                 break;
             } else {
@@ -250,18 +250,24 @@ int main(int argc, const char **argv) {
 
     uint64_t cache_line_size = 0;
     uint64_t previous_result = 0;
+    uint64_t associativity = 0;
+
+    calculate_cache_size(aligned_array, 64,
+        aligned_array_size);
 
     // for (uint64_t string_size = 128; string_size >= 32; string_size /= 2) {
-    //     uint64_t result = calculate_cache_size(aligned_array, string_size,
-    //     aligned_array_size); if (result < previous_result) {
-    //         cache_line_size = string_size;
+    //     auto result = calculate_cache_size(aligned_array, string_size,
+    //     aligned_array_size);
+    //     cache_line_size = string_size;
+    //     associativity = result.second;
+    //     if (result.first < previous_result) {
     //         break;
     //     }
-    //     previous_result = result;
+    //     previous_result = result.first;
     // }
     // std::cout << "Cache line size: " << cache_line_size << " Cache size: " <<
-    // previous_result << std::endl;
-    calculate_cache_size(aligned_array, 64, aligned_array_size);
+    // previous_result << " Associativity: " << associativity << std::endl;
+
     delete[] array;
     return 0;
 }
