@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <algorithm>
 
 constexpr uint64_t BYTES_IN_KILOBYTE = 1024;
 constexpr uint64_t PROBABLE_PAGE_SIZE = 4 * BYTES_IN_KILOBYTE;
@@ -77,6 +78,17 @@ std::pair<double, double> estimate_mean_var_robust(char *array) {
     return std::make_pair(mean, var);
 }
 
+double calculate_quantile(double quantile, std::unordered_map<uint64_t, double> &cache_size_to_time) {
+    std::vector<double> values;
+    values.reserve(cache_size_to_time.size());
+    for (auto pair : cache_size_to_time) {
+        values.push_back(pair.second);
+    }
+    std::sort(values.begin(), values.end());
+    uint64_t index = uint64_t(values.size() * quantile);
+    return values[index];
+}
+
 int main(int argc, const char **argv) {
     constexpr uint64_t array_size = 4 * 1024 * 1024;
     char *array = new char[array_size];  // ~1024 pages
@@ -134,7 +146,7 @@ int main(int argc, const char **argv) {
 
         linear_mean += mean;
         if (cache_size_to_time.size() >= linear_size) {
-            linear_mean -= cache_size_to_time[cache_size - stride * linear_size];
+            linear_mean -= cache_size_to_time.find(cache_size - stride * linear_size)->second;
         }
         uint64_t current_divider = std::min(cache_size_to_time.size() + 1, linear_size);
         cache_size_to_time[cache_size] = linear_mean / current_divider;
@@ -146,8 +158,20 @@ int main(int argc, const char **argv) {
     for (uint64_t cache_size = initial_value; cache_size <= end_value; //256 * 1024
          cache_size += stride) {
         std::cout << double(cache_size) / 1024 << "KB size | cash miss % "
-                      << 0 << " | mean time:" << cache_size_to_time[cache_size] << " | all (to control overflow):" << 0 << std::endl;
+                      << 0 << " | mean time:" << cache_size_to_time.find(cache_size)->second << " | all (to control overflow):" << 0 << std::endl;
     }
+    double quantile_20 = calculate_quantile(0.2, cache_size_to_time);
+    double quantile_80 = calculate_quantile(0.8, cache_size_to_time);
+    uint64_t cache_size_middle = 0;
+    for (uint64_t cache_size = initial_value; cache_size <= end_value; //256 * 1024
+         cache_size += stride) {
+        auto value = cache_size_to_time.find(cache_size)->second;
+        if (std::abs(value - quantile_20) < std::abs(value - quantile_80)) {
+            cache_size_middle = cache_size;
+        }
+    }
+    std::cout << "q80 " << quantile_80 << " q20 " << quantile_20 << std::endl;
+    std::cout << "middle cs " << double(cache_size_middle) / 1024 << std::endl;
     delete[] array;
     return 0;
 }
