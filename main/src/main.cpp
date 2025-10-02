@@ -90,8 +90,8 @@ double calculate_quantile(
     return values[index];
 }
 
-uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
-                              uint64_t aligned_array_size) {
+std::pair<uint64_t, uint64_t> calculate_cache_size(
+    char *aligned_array, uint64_t string_size, uint64_t aligned_array_size) {
     uint64_t all_string_count = aligned_array_size / string_size;
 
     RandomGenerator generator(all_string_count);
@@ -196,11 +196,16 @@ uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
         double line_hi = calculate_quantile(0.95, cache_size_to_time_lower);
         if (std::abs(line_hi - line_mid) <= std::abs(line_mid - line_low)) {
             // count middle
-            double line_low_left = calculate_quantile(0.2, cache_size_to_time_lower);
-            double line_mid_left = calculate_quantile(0.5, cache_size_to_time_lower);
-            double line_hi_left = calculate_quantile(0.8, cache_size_to_time_lower);
+            double line_low_left =
+                calculate_quantile(0.2, cache_size_to_time_lower);
+            double line_mid_left =
+                calculate_quantile(0.5, cache_size_to_time_lower);
+            double line_hi_left =
+                calculate_quantile(0.8, cache_size_to_time_lower);
             std::cout << "cst " << double(cache_size) / 1024 << std::endl;
-            if ((line_hi_left - line_low_left) / (line_mid_left - line_low_left) <= 2.2) {
+            if ((line_hi_left - line_low_left) /
+                    (line_mid_left - line_low_left) <=
+                2.2) {
                 cache_grow_start_size = cache_size;
                 break;
             } else {
@@ -212,6 +217,9 @@ uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
         }
         cache_size_to_time_lower.erase(cache_size);
     }
+    uint64_t way_size = (start_slowing == 0)
+                            ? ((cache_size_middle - cache_grow_start_size) * 2)
+                            : (start_slowing - cache_grow_start_size);
 
     std::cout << "cs " << double(cache_grow_start_size) / 1024 << std::endl;
     if (cache_grow_start_size >= 16 * 1024) {
@@ -227,8 +235,9 @@ uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size,
         cache_grow_start_size /= 4 * 1024;
         cache_grow_start_size *= 4 * 1024;
     }
-    std::cout << "cs " << double(cache_grow_start_size) / 1024 << std::endl;
-    return cache_grow_start_size;
+    uint64_t associativity = cache_grow_start_size / way_size;
+    std::cout << associativity << "-ass cs " << double(cache_grow_start_size) / 1024 << std::endl;
+    return std::make_pair(cache_grow_start_size, associativity);
 }
 
 int main(int argc, const char **argv) {
