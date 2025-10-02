@@ -6,6 +6,7 @@
 #include <iostream>
 #include <ostream>
 #include <random>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -89,14 +90,21 @@ int main(int argc, const char **argv) {
 
     RandomGenerator generator(all_string_count);
     std::memset(aligned_array, 0, aligned_array_size);
-    auto mv = estimate_mean_var_robust(aligned_array);
+    // auto mv = estimate_mean_var_robust(aligned_array);
 
-    for (uint64_t cache_size = 1024; cache_size <= 256 * 1024; //256 1024 * 1024
-         cache_size += 512) {
+    uint64_t initial_value = 4 * 1024;
+    uint64_t end_value = 64 * 1024;
+    uint64_t stride = 256;
+    std::unordered_map<uint64_t, double> cache_size_to_time;
+    uint64_t linear_size = 64;
+    double linear_mean = 0;
+    // < 4 KB - регистровый буфер
+    for (uint64_t cache_size = initial_value; cache_size <= end_value; //256 * 1024
+         cache_size += stride) {
         std::random_device dev;
         uint64_t sum_tick = 0;
         uint64_t string_count = cache_size / string_size;
-        uint64_t count_to_estimate_and_mean = 1024;
+        uint64_t count_to_estimate_and_mean = 32 * 1024;
         uint64_t minimum_to_estimate = 1024;
         uint64_t cycles_to_estimate = std::max<uint64_t>(1, minimum_to_estimate / string_count);
 
@@ -120,11 +128,25 @@ int main(int argc, const char **argv) {
 
         uint64_t all = cycles_to_estimate * string_count * count_to_estimate_and_mean;
         double mean = double(sum_tick) / count_to_estimate_and_mean / (cycles_to_estimate * string_count);
-        if (mean > (mv.first + 2 * mv.second)) {
-            std::cout << "-----------------------------------------------------" << std::endl;
+        // if (mean > (mv.first + 2 * mv.second)) {
+        //     std::cout << "-----------------------------------------------------" << std::endl;
+        // }
+
+        linear_mean += mean;
+        if (cache_size_to_time.size() >= linear_size) {
+            linear_mean -= cache_size_to_time[cache_size - stride * linear_size];
         }
+        uint64_t current_divider = std::min(cache_size_to_time.size() + 1, linear_size);
+        cache_size_to_time[cache_size] = linear_mean / current_divider;
+
         std::cout << double(cache_size) / 1024 << "KB size | cash miss % "
                       << 0 << " | mean time:" << mean << " | all (to control overflow):" << all << std::endl;
+    }
+    std::cout << "-----------------------------------------------------" << std::endl;
+    for (uint64_t cache_size = initial_value; cache_size <= end_value; //256 * 1024
+         cache_size += stride) {
+        std::cout << double(cache_size) / 1024 << "KB size | cash miss % "
+                      << 0 << " | mean time:" << cache_size_to_time[cache_size] << " | all (to control overflow):" << 0 << std::endl;
     }
     delete[] array;
     return 0;
