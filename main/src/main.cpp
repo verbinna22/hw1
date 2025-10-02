@@ -89,15 +89,7 @@ double calculate_quantile(double quantile, std::unordered_map<uint64_t, double> 
     return values[index];
 }
 
-int main(int argc, const char **argv) {
-    constexpr uint64_t array_size = 4 * 1024 * 1024;
-    char *array = new char[array_size];  // ~1024 pages
-    char *aligned_array = align_memory(array);
-    constexpr uint64_t aligned_array_size = array_size - PROBABLE_PAGE_SIZE;
-    std::cout << static_cast<void *>(array) << " " << static_cast<void *>(aligned_array) << std::endl;
-
-    uint64_t string_size = 64;
-
+uint64_t calculate_cache_size(char *aligned_array, uint64_t string_size, uint64_t aligned_array_size) {
     uint64_t all_string_count = aligned_array_size / string_size;
 
     RandomGenerator generator(all_string_count);
@@ -140,9 +132,6 @@ int main(int argc, const char **argv) {
 
         uint64_t all = cycles_to_estimate * string_count * count_to_estimate_and_mean;
         double mean = double(sum_tick) / count_to_estimate_and_mean / (cycles_to_estimate * string_count);
-        // if (mean > (mv.first + 2 * mv.second)) {
-        //     std::cout << "-----------------------------------------------------" << std::endl;
-        // }
 
         linear_mean += mean;
         if (cache_size_to_time.size() >= linear_size) {
@@ -154,11 +143,11 @@ int main(int argc, const char **argv) {
         std::cout << double(cache_size) / 1024 << "KB size | cash miss % "
                       << 0 << " | mean time:" << mean << " | all (to control overflow):" << all << std::endl;
     }
-    std::cout << "-----------------------------------------------------" << std::endl;
+    // std::cout << "-----------------------------------------------------" << std::endl;
     for (uint64_t cache_size = initial_value; cache_size <= end_value; //256 * 1024
          cache_size += stride) {
-        std::cout << double(cache_size) / 1024 << "KB size | cash miss % "
-                      << 0 << " | mean time:" << cache_size_to_time.find(cache_size)->second << " | all (to control overflow):" << 0 << std::endl;
+        // std::cout << double(cache_size) / 1024 << "KB size | cash miss % "
+        //               << 0 << " | mean time:" << cache_size_to_time.find(cache_size)->second << " | all (to control overflow):" << 0 << std::endl;
     }
     double quantile_20 = calculate_quantile(0.2, cache_size_to_time);
     double quantile_80 = calculate_quantile(0.8, cache_size_to_time);
@@ -203,6 +192,28 @@ int main(int argc, const char **argv) {
         cache_grow_start_size *= 4 * 1024;
     }
     std::cout << "cs " << double(cache_grow_start_size) / 1024 << std::endl;
+    return cache_grow_start_size;
+}
+
+int main(int argc, const char **argv) {
+    constexpr uint64_t array_size = 4 * 1024 * 1024;
+    char *array = new char[array_size];  // ~1024 pages
+    char *aligned_array = align_memory(array);
+    constexpr uint64_t aligned_array_size = array_size - PROBABLE_PAGE_SIZE;
+    std::cout << static_cast<void *>(array) << " " << static_cast<void *>(aligned_array) << std::endl;
+
+    uint64_t cache_line_size = 0;
+    uint64_t previous_result = 0;
+
+    for (uint64_t string_size = 128; string_size >= 32; string_size /= 2) {
+        uint64_t result = calculate_cache_size(aligned_array, string_size, aligned_array_size);
+        if (result < previous_result) {
+            cache_line_size = string_size;
+            break;
+        }
+        previous_result = result;
+    }
+    std::cout << "Cache line size: " << cache_line_size << " Cache size: " << previous_result << std::endl;
     delete[] array;
     return 0;
 }
