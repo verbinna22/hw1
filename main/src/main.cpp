@@ -74,7 +74,7 @@ std::pair<uint64_t, uint64_t> calculate_cache_size(
         uint64_t sum_tick = 0;
         uint64_t string_count = cache_size / string_size;
         // усредняем для более предсказуемых результатов
-        uint64_t count_to_estimate_and_mean = 32 * 1024;
+        uint64_t count_to_estimate_and_mean = 2 * 1024;
         // погрешность измерения для малого размера кеша создавала очень много шума
         // поэтому для них пришлось замерять несколько раз
         uint64_t minimum_to_estimate = 1024;
